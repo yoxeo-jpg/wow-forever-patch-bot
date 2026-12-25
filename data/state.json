@@ -1,7 +1,7 @@
 {
   "version": 2,
   "initialized": true,
-  "lastRunAt": "2026-12-17T06:39:18.096Z",
+  "lastRunAt": "2026-12-25T23:59:05.446Z",
   "seenForumPosts": {
     "31171534": {
       "topicId": "2403040",
@@ -138,6 +138,30 @@
       "contentHash": "91a0c7c57165ab8c",
       "skippedChatter": false,
       "seenAt": "2026-12-17T06:39:18.095Z"
+    },
+    "31374554": {
+      "topicId": "2403040",
+      "title": "WoW: Forever Hotfixes - December 18, 2026 — December 17, 2026",
+      "publishedAt": "2026-12-18T01:04:17.609Z",
+      "contentHash": "ee578acf81035c9b",
+      "skippedChatter": false,
+      "seenAt": "2026-12-25T23:59:02.712Z"
+    },
+    "31387334": {
+      "topicId": "2403040",
+      "title": "WoW: Forever Hotfixes - December 18, 2026",
+      "publishedAt": "2026-12-19T01:17:20.721Z",
+      "contentHash": "a942fb073737a16b",
+      "skippedChatter": false,
+      "seenAt": "2026-12-25T23:59:04.090Z"
+    },
+    "31414124": {
+      "topicId": "2457893",
+      "title": "Mage Tuning Incoming - December 22",
+      "publishedAt": "2026-12-21T18:54:02.650Z",
+      "contentHash": "2ba3fb665ee64b8b",
+      "skippedChatter": false,
+      "seenAt": "2026-12-25T23:59:05.446Z"
     }
   }
 }
