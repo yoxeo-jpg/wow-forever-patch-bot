@@ -1,77 +1,124 @@
+
 import { FETCH_TIMEOUT_MS, USER_AGENT, WOW_ICON_URL } from './config.js';
 import { truncateText } from './html.js';
 
-const COLOR_BLIZZARD_NEWS = 0xdaa520; // WoW Gold
-const COLOR_BLUE_POST = 0x00aeff; // Blizzard Blue
+const DISCORD_MESSAGE_LIMIT = 2000;
 
-export function buildDiscordPayload(item, { mention = '' } = {}) {
-  const isBluePost = item.source === 'blizzard-forums';
-  const color = isBluePost ? COLOR_BLUE_POST : COLOR_BLIZZARD_NEWS;
+function cleanText(text) {
+  return String(text || '')
+    .replace(/\*\*/g, '')
+    .replace(/\*/g, '')
+    .replace(/\r/g, '')
+    .trim();
+}
 
+function formatItem(item) {
   const lines = [];
+  lines.push(`⚔️ ${cleanText(item.title)}`);
+
+  if (item.dateLabel) {
+    lines.push(`Datum: ${cleanText(item.dateLabel)}`);
+  }
+
+  if (item.categories?.length) {
+    lines.push(`Bereiche: ${item.categories.map(cleanText).join(', ')}`);
+  }
 
   if (item.intro) {
-    lines.push(item.intro);
+    lines.push('');
+    lines.push(cleanText(item.intro));
   }
 
-  if (item.highlights && item.highlights.length > 0) {
-    if (lines.length > 0) lines.push('');
-    lines.push('**Top Highlights**');
+  if (item.highlights?.length) {
+    lines.push('');
+    lines.push('Wichtige Änderungen:');
+
     for (const bullet of item.highlights) {
-      lines.push(`• ${bullet}`);
+      lines.push(`• ${cleanText(bullet)}`);
     }
 
-    const remaining = Math.max(0, (item.totalChanges || 0) - item.highlights.length);
+    const remaining = Math.max(
+      0,
+      (item.totalChanges || 0) - item.highlights.length
+    );
+
     if (remaining > 0) {
-      lines.push(
-        `*…and ${remaining} more ${remaining === 1 ? 'change' : 'changes'}.*`
-      );
+      lines.push(`• Außerdem ${remaining} weitere Änderungen.`);
     }
   }
 
-  if (lines.length > 0) lines.push('');
-  lines.push(`🔗 **[Read the full notes](${item.url})**`);
+  return lines.join('\n');
+}
 
-  const description = truncateText(lines.join('\n'), 3900);
+function splitIntoMessages(text) {
+  const messages = [];
+  let current = '';
 
-  const fields = [];
-  if (item.categories && item.categories.length > 0) {
-    fields.push({
-      name: 'Areas Updated',
-      value: truncateText(item.categories.join(' • '), 1000),
-      inline: false,
-    });
+  for (const line of text.split('\n')) {
+    if (line.length > DISCORD_MESSAGE_LIMIT) {
+      if (current) messages.push(current);
+      current = '';
+      for (
+        let i = 0;
+        i < line.length;
+        i += DISCORD_MESSAGE_LIMIT
+      ) {
+        messages.push(line.slice(i, i + DISCORD_MESSAGE_LIMIT));
+      }
+      continue;
+    }
+
+    const next = current ? `${current}\n${line}` : line;
+
+    if (next.length > DISCORD_MESSAGE_LIMIT) {
+      if (current) messages.push(current);
+      current = line;
+    } else {
+      current = next;
+    }
   }
 
-  const embed = {
-    author: {
-      name: truncateText(item.sourceLabel || 'Blizzard Entertainment', 256),
-    },
-    title: truncateText(item.title, 256),
-    url: item.url,
-    description,
-    color,
-    fields: fields.length > 0 ? fields : undefined,
-    thumbnail: item.thumbnailUrl ? { url: item.thumbnailUrl } : undefined,
-    footer: {
-      text: isBluePost
-        ? 'WoW: Forever • Official Blizzard Forums'
-        : 'WoW: Forever • Official Blizzard News',
-    },
-    timestamp: item.publishedAt || new Date().toISOString(),
-  };
+  if (current) messages.push(current);
+  return messages;
+}
 
-  const payload = {
+export function buildDiscordPayload(item, { mention = '' } = {}) {
+  const content = formatItem(item);
+  return {
     username: 'WoW: Forever Patch Notes',
     avatar_url: WOW_ICON_URL,
-    embeds: [embed],
+    content: truncateText(content, DISCORD_MESSAGE_LIMIT),
+    ...(mention.trim() ? { allowed_mentions: { parse: ['roles', 'users'] } } : {}),
+    ...(mention.trim() ? { content: `${mention.trim()}\n${truncateText(content, DISCORD_MESSAGE_LIMIT - mention.trim().length - 1)}` } : {}),
   };
+}
 
-  if (mention && mention.trim()) {
-    payload.content = mention.trim();
-  }
+export function buildDailyDigestPayloads(items, { mention = '', date = new Date() } = {}) {
+  if (!items?.length) return [];
 
-  return payload;
+  const dateLabel = new Intl.DateTimeFormat('de-DE', {
+    timeZone: 'Europe/Berlin',
+    dateStyle: 'long',
+  }).format(date);
+
+  const sections = [
+    `⚔️ WoW: Forever – Täglicher Hotfix-Bericht`,
+    `📅 ${dateLabel}`,
+    '',
+    `Heute gibt es ${items.length} neue Blizzard-Meldung(en):`,
+    '',
+    ...items.map(formatItem),
+  ];
+
+  const messages = splitIntoMessages(sections.join('\n'));
+  return messages.map((content, index) => ({
+    username: 'WoW: Forever Patch Notes',
+    avatar_url: WOW_ICON_URL,
+    content: `${index === 0 && mention.trim() ? `${mention.trim()}\n` : ''}${content}`.slice(0, DISCORD_MESSAGE_LIMIT),
+    ...(index === 0 && mention.trim()
+      ? { allowed_mentions: { parse: ['roles', 'users'] } }
+      : {}),
+  }));
 }
 
 function sleep(ms) {
@@ -79,7 +126,10 @@ function sleep(ms) {
 }
 
 export async function sendDiscordWebhook(webhookUrl, payload, maxAttempts = 3) {
-  if (!webhookUrl || !/^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\//i.test(webhookUrl)) {
+  if (
+    !webhookUrl ||
+    !/^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\//i.test(webhookUrl)
+  ) {
     throw new Error(
       'Invalid or missing DISCORD_WEBHOOK_URL. Expected https://discord.com/api/webhooks/...'
     );
@@ -100,9 +150,7 @@ export async function sendDiscordWebhook(webhookUrl, payload, maxAttempts = 3) {
         signal: controller.signal,
       });
 
-      if (res.ok) {
-        return;
-      }
+      if (res.ok) return;
 
       const body = await res.text().catch(() => '');
 
@@ -114,21 +162,21 @@ export async function sendDiscordWebhook(webhookUrl, payload, maxAttempts = 3) {
             retryMs = Math.ceil(data.retry_after * 1000) + 250;
           }
         } catch {
-          // Use default backoff
+          // Standard retry delay
         }
-        console.warn(`[Discord] Rate limited (429). Retrying in ${retryMs}ms...`);
+
         await sleep(retryMs);
         continue;
       }
 
       if (res.status >= 500 && attempt < maxAttempts) {
-        const backoff = attempt * 1500;
-        console.warn(`[Discord] Server error ${res.status}. Retrying in ${backoff}ms...`);
-        await sleep(backoff);
+        await sleep(attempt * 1500);
         continue;
       }
 
-      throw new Error(`Discord webhook failed with HTTP ${res.status}: ${body.slice(0, 300)}`);
+      throw new Error(
+        `Discord webhook failed with HTTP ${res.status}: ${body.slice(0, 300)}`
+      );
     } finally {
       clearTimeout(timer);
     }
